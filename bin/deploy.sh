@@ -12,7 +12,7 @@ if [ ! -f .env.local ]; then
 	exit 1
 fi
 
-COMPOSE=(docker compose -f compose.yaml -f compose.prod.yaml)
+COMPOSE=(docker compose --env-file .env.local -f compose.yaml -f compose.prod.yaml)
 
 echo "==> Pulling latest changes"
 git pull --ff-only
