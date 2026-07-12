@@ -104,6 +104,9 @@ an admin that exists in the server's database. Create one on the VPS with
 
 ## Production (VPS)
 
+Full auto-deploy setup (GitHub Actions → VPS), secrets, nginx, and history of
+how this server was wired: **[`docs/deployment.md`](docs/deployment.md)**.
+
 Deploy with baked images (no source bind-mounts). Postgres and uploads persist
 in Docker volumes across rebuilds.
 
