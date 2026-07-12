@@ -1,0 +1,932 @@
+openapi: 3.1.0
+info:
+  title: Runbook API
+  version: 0.1.0
+  description: |
+    REST API for **Runbook** — a personal learning knowledge base. Posts hold
+    step-by-step instructions (single write-ups or multi-step guides), grouped
+    by categories, with comments, likes and bookmarks. Content is authored by
+    admins (or the AI via the MCP server); anyone can read, and any signed-in
+    user can comment, like and bookmark.
+
+    ## Authentication
+    Protected endpoints use a self-managed **Bearer access token** (no JWT).
+    1. `POST /api/register` to create an account.
+    2. `POST /api/login` to obtain an `access_token` (+ `refresh_token`).
+    3. Send `Authorization: Bearer <access_token>` on protected endpoints.
+    4. `POST /api/token/refresh` to rotate an expired access token.
+    5. `POST /api/logout` to revoke the current token.
+
+    Access tokens live 1 hour; refresh tokens live 30 days. Public read
+    endpoints also accept a token — when present, the response includes the
+    viewer's `liked` / `bookmarked` flags.
+
+servers:
+  - url: http://localhost:8090
+    description: Local Docker environment
+
+tags:
+  - name: Auth
+    description: Registration, login, token lifecycle
+  - name: Profile
+    description: The authenticated user's account and preferences
+  - name: Posts
+    description: Public, read-only posts and guides
+  - name: Categories
+    description: Public, read-only categories
+  - name: Interactions
+    description: Comments, likes and bookmarks (authenticated)
+  - name: Admin
+    description: Content authoring (ROLE_ADMIN)
+
+paths:
+  /api/register:
+    post:
+      tags: [Auth]
+      summary: Create an account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: integer }
+                  email: { type: string }
+                  username: { type: string }
+        '409': { description: Email or username already used }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/login:
+    post:
+      tags: [Auth]
+      summary: Log in and receive tokens
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenResponse' }
+        '401': { description: Invalid credentials }
+
+  /api/token/refresh:
+    post:
+      tags: [Auth]
+      summary: Rotate an access token using a refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenResponse' }
+        '401': { description: Invalid or expired refresh token }
+
+  /api/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke the current access token
+      responses:
+        '204': { description: No Content }
+
+  /api/username/available:
+    get:
+      tags: [Auth]
+      summary: Check whether a username is free
+      security: []
+      parameters:
+        - name: username
+          in: query
+          required: true
+          schema: { type: string, minLength: 3, maxLength: 180 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  username: { type: string }
+                  available: { type: boolean }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/me:
+    get:
+      tags: [Profile]
+      summary: Get the authenticated user
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+    patch:
+      tags: [Profile]
+      summary: Update the authenticated user's profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, name]
+              properties:
+                username: { type: string, minLength: 3, maxLength: 180 }
+                name: { type: string, maxLength: 100 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '409': { description: Username already used }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/me/password:
+    post:
+      tags: [Profile]
+      summary: Change password (revokes other sessions)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string }
+                newPassword: { type: string, minLength: 8 }
+      responses:
+        '204': { description: No Content }
+        '422': { description: Current password invalid or new password malformed }
+
+  /api/me/preferences:
+    get:
+      tags: [Profile]
+      summary: Get appearance preferences
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preferences' }
+    patch:
+      tags: [Profile]
+      summary: Merge appearance preferences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Preferences' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preferences' }
+
+  /api/posts:
+    get:
+      tags: [Posts]
+      summary: List published posts
+      security: []
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 100 }
+          description: Free-text search over title and summary
+        - name: category
+          in: query
+          schema: { type: string, maxLength: 120 }
+          description: Restrict to a category slug
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/PostListItem' }
+                  total: { type: integer }
+
+  /api/posts/{slug}:
+    get:
+      tags: [Posts]
+      summary: Get a published post by slug (with steps and comments)
+      security: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[a-z0-9-]+$' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PostDetail' }
+        '404': { description: Not found }
+
+  /api/posts/{id}/like:
+    post:
+      tags: [Interactions]
+      summary: Like a post
+      parameters: [ { $ref: '#/components/parameters/PostId' } ]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  liked: { type: boolean }
+                  likeCount: { type: integer }
+        '404': { description: Not found }
+    delete:
+      tags: [Interactions]
+      summary: Remove a like
+      parameters: [ { $ref: '#/components/parameters/PostId' } ]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  liked: { type: boolean }
+                  likeCount: { type: integer }
+
+  /api/posts/{id}/bookmark:
+    post:
+      tags: [Interactions]
+      summary: Bookmark a post
+      parameters: [ { $ref: '#/components/parameters/PostId' } ]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  bookmarked: { type: boolean }
+    delete:
+      tags: [Interactions]
+      summary: Remove a bookmark
+      parameters: [ { $ref: '#/components/parameters/PostId' } ]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  bookmarked: { type: boolean }
+
+  /api/posts/{id}/comments:
+    post:
+      tags: [Interactions]
+      summary: Add a comment to a post
+      parameters: [ { $ref: '#/components/parameters/PostId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, minLength: 1, maxLength: 5000 }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Comment' }
+        '404': { description: Post not found }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/comments/{id}:
+    delete:
+      tags: [Interactions]
+      summary: Delete a comment (author or admin)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '204': { description: No Content }
+        '403': { description: Forbidden }
+        '404': { description: Not found }
+
+  /api/bookmarks:
+    get:
+      tags: [Interactions]
+      summary: List the current user's bookmarked posts
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/PostListItem' }
+
+  /api/categories:
+    get:
+      tags: [Categories]
+      summary: List categories with post counts
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Category' }
+
+  /api/categories/{slug}:
+    get:
+      tags: [Categories]
+      summary: Get a category and its published posts
+      security: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[a-z0-9-]+$' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  category: { $ref: '#/components/schemas/Category' }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/PostListItem' }
+        '404': { description: Not found }
+
+  /api/admin/posts:
+    get:
+      tags: [Admin]
+      summary: List all posts (drafts included)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/PostListItem' }
+    post:
+      tags: [Admin]
+      summary: Create a post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePostRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PostDetail' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/admin/posts/{id}:
+    get:
+      tags: [Admin]
+      summary: Get a post for editing (draft included)
+      parameters: [ { $ref: '#/components/parameters/PostId' } ]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PostDetail' }
+        '404': { description: Not found }
+    patch:
+      tags: [Admin]
+      summary: Update a post (full replace of editable fields)
+      parameters: [ { $ref: '#/components/parameters/PostId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePostRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PostDetail' }
+        '404': { description: Not found }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Admin]
+      summary: Soft-delete a post
+      parameters: [ { $ref: '#/components/parameters/PostId' } ]
+      responses:
+        '204': { description: No Content }
+        '404': { description: Not found }
+
+  /api/admin/posts/{id}/steps:
+    post:
+      tags: [Admin]
+      summary: Add a step (a reference to another post) to a guide
+      description: >-
+        A step is a reference to another post. Either pass `childPostId` to add
+        an existing post as a step, or pass `title` (+ optional summary/body/
+        categoryIds) to create a new post and attach it in one call.
+      parameters: [ { $ref: '#/components/parameters/PostId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                childPostId: { type: integer, description: Existing post to add as a step }
+                title: { type: string, maxLength: 200, description: Title for a new step post (when childPostId is omitted) }
+                summary: { type: string, maxLength: 2000, nullable: true }
+                body: { type: string, nullable: true }
+                categoryIds:
+                  type: array
+                  items: { type: integer }
+                position: { type: integer, minimum: 1, nullable: true }
+                note: { type: string, nullable: true, description: Guide-specific lead-in for this step (Markdown) }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PostDetail' }
+        '404': { description: Guide not found }
+        '422': { description: childPostId or title required, missing child, or self/duplicate/cycle step }
+
+  /api/admin/posts/{id}/steps/{childId}:
+    patch:
+      tags: [Admin]
+      summary: Set or clear a step's guide-specific note
+      parameters:
+        - { $ref: '#/components/parameters/PostId' }
+        - name: childId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string, nullable: true }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PostDetail' }
+        '404': { description: Not found }
+    delete:
+      tags: [Admin]
+      summary: Remove a step from a guide (detaches the reference only)
+      parameters:
+        - { $ref: '#/components/parameters/PostId' }
+        - name: childId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PostDetail' }
+        '404': { description: Not found }
+
+  /api/admin/posts/{id}/steps/order:
+    patch:
+      tags: [Admin]
+      summary: Reorder a guide's steps
+      parameters: [ { $ref: '#/components/parameters/PostId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [postIds]
+              properties:
+                postIds:
+                  type: array
+                  items: { type: integer }
+                  description: Child-post ids in the desired order
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PostDetail' }
+
+  /api/search:
+    get:
+      tags: [Posts]
+      summary: Typo-tolerant search (pg_trgm) with a "did you mean" suggestion
+      security: []
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: OK. `exact` is false when only closest (fallback) matches are shown.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  query: { type: string }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/PostListItem' }
+                  total: { type: integer }
+                  exact: { type: boolean }
+                  suggestion: { type: string, nullable: true }
+
+  /api/admin/categories:
+    post:
+      tags: [Admin]
+      summary: Create a category (optionally a subcategory)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 100 }
+                description: { type: string, nullable: true }
+                slug: { type: string, maxLength: 120, nullable: true }
+                parentId: { type: integer, nullable: true }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Category' }
+        '409': { description: Slug already used }
+
+  /api/admin/categories/{id}:
+    patch:
+      tags: [Admin]
+      summary: Update a category (name, description, parent)
+      parameters: [ { $ref: '#/components/parameters/PostId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 100 }
+                description: { type: string, nullable: true }
+                parentId: { type: integer, nullable: true, description: null makes it top-level }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Category' }
+        '404': { description: Not found }
+        '422': { description: Parent would create a loop }
+    delete:
+      tags: [Admin]
+      summary: Delete a category (subcategories become top-level)
+      parameters: [ { $ref: '#/components/parameters/PostId' } ]
+      responses:
+        '204': { description: No Content }
+        '404': { description: Not found }
+
+  /api/admin/uploads:
+    post:
+      tags: [Admin]
+      summary: Upload an image (returns its URL for embedding in Markdown)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string, example: /uploads/ab12.png }
+                  filename: { type: string }
+        '422': { description: Missing/invalid/too-large image }
+
+  /api/admin/stats:
+    get:
+      tags: [Admin]
+      summary: Dashboard counters
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  posts: { type: integer }
+                  guides: { type: integer }
+                  categories: { type: integer }
+                  users: { type: integer }
+                  comments: { type: integer }
+
+  /api/admin/users:
+    get:
+      tags: [Admin]
+      summary: List users (paginated)
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminUser' }
+                  total: { type: integer }
+
+  /api/admin/users/{id}:
+    patch:
+      tags: [Admin]
+      summary: Grant or revoke admin (not your own account)
+      parameters: [ { $ref: '#/components/parameters/PostId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                admin: { type: boolean }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUser' }
+        '404': { description: Not found }
+        '422': { description: Cannot change your own admin status }
+    delete:
+      tags: [Admin]
+      summary: Delete a user (not your own account)
+      parameters: [ { $ref: '#/components/parameters/PostId' } ]
+      responses:
+        '204': { description: No Content }
+        '404': { description: Not found }
+        '422': { description: Cannot delete your own account }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  security:
+    - bearerAuth: []
+  parameters:
+    PostId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer }
+  responses:
+    ValidationError:
+      description: Validation failed
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              type: { type: string }
+              title: { type: string }
+              detail: { type: string }
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [email, password, username, name]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+        username: { type: string, minLength: 3, maxLength: 180 }
+        name: { type: string, maxLength: 100 }
+    TokenResponse:
+      type: object
+      properties:
+        token_type: { type: string, example: Bearer }
+        access_token: { type: string }
+        expires_at: { type: string, format: date-time }
+        refresh_token: { type: string }
+        refresh_token_expires_at: { type: string, format: date-time }
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        username: { type: string }
+        name: { type: string }
+        roles:
+          type: array
+          items: { type: string }
+    Preferences:
+      type: object
+      properties:
+        appearance:
+          type: object
+          properties:
+            theme: { type: string, enum: [light, dark, system] }
+    AdminUser:
+      type: object
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        username: { type: string }
+        name: { type: string }
+        admin: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    Author:
+      type: object
+      properties:
+        id: { type: integer }
+        username: { type: string }
+        name: { type: string }
+    Category:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        slug: { type: string }
+        description: { type: string, nullable: true }
+        postCount: { type: integer }
+        parentId: { type: integer, nullable: true }
+        parent:
+          nullable: true
+          type: object
+          properties:
+            id: { type: integer }
+            name: { type: string }
+            slug: { type: string }
+        children:
+          type: array
+          description: Present on the single-category response.
+          items: { $ref: '#/components/schemas/Category' }
+    PostRef:
+      type: object
+      description: Compact reference to a post (used for guide steps and "part of").
+      properties:
+        id: { type: integer }
+        slug: { type: string }
+        title: { type: string }
+        summary: { type: string, nullable: true }
+        isGuide: { type: boolean }
+        stepCount: { type: integer }
+        categories:
+          type: array
+          items: { $ref: '#/components/schemas/Category' }
+    Step:
+      type: object
+      description: A positioned reference from a guide to a child post.
+      properties:
+        position: { type: integer }
+        note: { type: string, nullable: true, description: Guide-specific lead-in (Markdown) }
+        post: { $ref: '#/components/schemas/PostRef' }
+    Comment:
+      type: object
+      properties:
+        id: { type: integer }
+        body: { type: string }
+        author: { $ref: '#/components/schemas/Author' }
+        createdAt: { type: string, format: date-time }
+    PostListItem:
+      type: object
+      properties:
+        id: { type: integer }
+        slug: { type: string }
+        title: { type: string }
+        summary: { type: string, nullable: true }
+        isGuide: { type: boolean }
+        stepCount: { type: integer }
+        published: { type: boolean }
+        listed: { type: boolean, description: Shows in feed/search/category listings }
+        author: { $ref: '#/components/schemas/Author' }
+        categories:
+          type: array
+          items: { $ref: '#/components/schemas/Category' }
+        likeCount: { type: integer }
+        commentCount: { type: integer }
+        liked: { type: boolean }
+        bookmarked: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    PostDetail:
+      allOf:
+        - $ref: '#/components/schemas/PostListItem'
+        - type: object
+          properties:
+            body: { type: string, nullable: true }
+            steps:
+              type: array
+              items: { $ref: '#/components/schemas/Step' }
+            comments:
+              type: array
+              items: { $ref: '#/components/schemas/Comment' }
+            partOf:
+              type: array
+              description: Guides that include this post as a step.
+              items: { $ref: '#/components/schemas/PostRef' }
+    CreatePostRequest:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, maxLength: 200 }
+        summary: { type: string, maxLength: 2000, nullable: true }
+        body: { type: string, nullable: true }
+        published: { type: boolean, default: true }
+        listed: { type: boolean, default: true, description: Shows in feed/search/category listings }
+        categoryIds:
+          type: array
+          items: { type: integer }
+
+security:
+  - bearerAuth: []
