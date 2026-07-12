@@ -1,0 +1,25 @@
+services:
+  php:
+    build:
+      target: prod
+    env_file: .env.local
+    environment:
+      APP_ENV: prod
+    volumes:
+      - uploads_data:/var/www/app/public/uploads:rw
+
+  nginx:
+    ports:
+      - "8090:80"
+    volumes:
+      - uploads_data:/var/www/app/public/uploads:ro
+
+  database:
+    env_file: .env.local
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-runbook}
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.local}
+
+volumes:
+  uploads_data:

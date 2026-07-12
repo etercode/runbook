@@ -5,7 +5,8 @@ step-by-step instructions; instead of losing them after a few days, the AI
 writes them into the app (via the MCP server) so they persist and can be
 revised. Symfony 8.1 API, PostgreSQL, Docker. Same lean, no-third-party-libs
 philosophy as the rest of the stack. The SvelteKit frontend lives in
-`../runbook_ui`.
+`../runbook_front` (served at [devl0pr.com](https://devl0pr.com); API at
+[api.devl0pr.com](https://api.devl0pr.com)).
 
 ## Quick start
 
@@ -100,6 +101,81 @@ Requirements: SSH **key** auth (so there's no password prompt), the container
 running on the VPS, and `MCP_AUTHOR_EMAIL` set (in the server's `.env.local`) to
 an admin that exists in the server's database. Create one on the VPS with
 `app:user:create <email> <password> --admin`.
+
+## Production (VPS)
+
+Deploy with baked images (no source bind-mounts). Postgres and uploads persist
+in Docker volumes across rebuilds.
+
+### First-time setup on the server
+
+```bash
+git clone <your-repo-url> runbook
+cd runbook
+```
+
+Create `.env.local` (never commit this):
+
+```env
+APP_ENV=prod
+APP_SECRET=<long-random-string>
+POSTGRES_PASSWORD=<strong-password>
+DATABASE_URL="postgresql://app:<strong-password>@database:5432/runbook?serverVersion=18&charset=utf8"
+MCP_AUTHOR_EMAIL=you@example.com
+DEFAULT_URI=https://api.devl0pr.com
+CORS_ALLOWED_ORIGINS=https://devl0pr.com,https://www.devl0pr.com
+```
+
+Put an HTTPS reverse proxy in front of port **8090**. Example layout for
+**devl0pr.com**:
+
+| Host | App | Docker / process |
+|------|-----|------------------|
+| `devl0pr.com`, `www` | `runbook_front` (SvelteKit) | host `:3000` or static |
+| `api.devl0pr.com` | this API (`runbook`) | Docker `:8090` |
+
+See [`docker/caddy/Caddyfile.example`](docker/caddy/Caddyfile.example). On the
+frontend VPS build, set `VITE_API_URL=https://api.devl0pr.com` in
+`runbook_front/.env` before `npm run build`.
+
+Then:
+
+```bash
+chmod +x bin/deploy.sh bin/backup-db.sh
+./bin/deploy.sh
+docker compose -f compose.yaml -f compose.prod.yaml exec php \
+  php bin/console app:user:create you@example.com '<password>' --name 'Admin' --admin
+```
+
+### Updating after you push from your laptop
+
+On the VPS:
+
+```bash
+./bin/deploy.sh
+```
+
+This pulls, rebuilds images, restarts containers, runs migrations, and warms
+the prod cache.
+
+### Backups
+
+```bash
+./bin/backup-db.sh
+```
+
+Writes `backups/runbook-YYYYMMDD.dump`. Schedule via cron, e.g. daily at 03:00:
+
+```cron
+0 3 * * * cd /path/to/runbook && ./bin/backup-db.sh
+```
+
+Restore (stop the app first if you can; this replaces data in the volume):
+
+```bash
+docker compose -f compose.yaml -f compose.prod.yaml exec -T database \
+  pg_restore -U app -d runbook --clean --if-exists < backups/runbook-YYYYMMDD.dump
+```
 
 ## Layout
 

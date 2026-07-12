@@ -36,3 +36,8 @@ services:
     App\Mcp\ToolRegistry:
         arguments:
             $authorEmail: '%env(MCP_AUTHOR_EMAIL)%'
+
+    App\EventSubscriber\CorsSubscriber:
+        arguments:
+            $allowedOrigins: '%env(default::CORS_ALLOWED_ORIGINS)%'
+            $kernelEnvironment: '%kernel.environment%'

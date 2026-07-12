@@ -9,14 +9,27 @@ use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
 
 /**
- * Adds permissive CORS headers to every response and short-circuits
- * preflight (OPTIONS) requests, so the SvelteKit dev server (a different
- * origin) can call the API. Reflects the request Origin.
+ * Adds CORS headers so the SvelteKit frontend (a different origin) can call
+ * the API. In dev, any Origin is accepted. In prod, only origins listed in
+ * CORS_ALLOWED_ORIGINS are allowed.
  *
  * @see https://symfony.com/doc/current/event_dispatcher.html
  */
 final class CorsSubscriber implements EventSubscriberInterface
 {
+    /** @param list<string> $allowedOrigins */
+    public function __construct(
+        string $allowedOrigins,
+        private readonly string $kernelEnvironment,
+    ) {
+        $this->allowedOrigins = '' === trim($allowedOrigins)
+            ? []
+            : array_values(array_filter(array_map('trim', explode(',', $allowedOrigins))));
+    }
+
+    /** @var list<string> */
+    private readonly array $allowedOrigins;
+
     public static function getSubscribedEvents(): array
     {
         return [
@@ -32,10 +45,17 @@ final class CorsSubscriber implements EventSubscriberInterface
             return;
         }
 
-        // Answer CORS preflight immediately with a 204.
-        if ($event->getRequest()->isMethod('OPTIONS')) {
-            $event->setResponse(new Response('', Response::HTTP_NO_CONTENT));
+        $request = $event->getRequest();
+        if (!$request->isMethod('OPTIONS')) {
+            return;
         }
+
+        if ('prod' === $this->kernelEnvironment && !$this->isOriginAllowed($request->headers->get('Origin'))) {
+            return;
+        }
+
+        // Answer CORS preflight immediately with a 204.
+        $event->setResponse(new Response('', Response::HTTP_NO_CONTENT));
     }
 
     public function onKernelResponse(ResponseEvent $event): void
@@ -45,13 +65,35 @@ final class CorsSubscriber implements EventSubscriberInterface
         }
 
         $request = $event->getRequest();
+        $origin = $request->headers->get('Origin');
+        if (null === $origin || '' === $origin) {
+            return;
+        }
+
+        if (!$this->isOriginAllowed($origin)) {
+            return;
+        }
+
         $headers = $event->getResponse()->headers;
 
-        $headers->set('Access-Control-Allow-Origin', $request->headers->get('Origin', '*'));
+        $headers->set('Access-Control-Allow-Origin', $origin);
         $headers->set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
         $headers->set('Access-Control-Allow-Headers', $request->headers->get('Access-Control-Request-Headers', 'Content-Type, Authorization'));
         $headers->set('Access-Control-Allow-Credentials', 'true');
         $headers->set('Access-Control-Max-Age', '3600');
         $headers->set('Vary', 'Origin', false);
+    }
+
+    private function isOriginAllowed(?string $origin): bool
+    {
+        if (null === $origin || '' === $origin) {
+            return false;
+        }
+
+        if ('prod' !== $this->kernelEnvironment) {
+            return true;
+        }
+
+        return in_array($origin, $this->allowedOrigins, true);
     }
 }

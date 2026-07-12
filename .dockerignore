@@ -1,6 +1,11 @@
 .git
+.idea
 .env.local
+.env.*.local
 var/cache/*
 var/log/*
-docker/
-compose.yaml
+vendor/
+compose*.yaml
+*.md
+backups/
+public/uploads/*

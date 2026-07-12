@@ -1,5 +1,5 @@
 # PHP 8.5.7 (latest) — FPM on Alpine, compatible with Symfony 8.1 (requires PHP >= 8.4)
-FROM php:8.5.7-fpm-alpine3.24
+FROM php:8.5.7-fpm-alpine3.24 AS base
 
 # Build/runtime system dependencies
 RUN apk add --no-cache \
@@ -35,6 +35,31 @@ RUN { \
     } > /usr/local/etc/php/conf.d/symfony.ini
 
 WORKDIR /var/www/app
+
+# Local dev: code is bind-mounted from the host.
+FROM base AS dev
+
+EXPOSE 9000
+CMD ["php-fpm"]
+
+# Production: bake the app into the image.
+FROM base AS prod
+
+COPY composer.json composer.lock symfony.lock ./
+COPY bin/ bin/
+COPY config/ config/
+COPY migrations/ migrations/
+COPY public/ public/
+COPY src/ src/
+COPY templates/ templates/
+COPY docs/ docs/
+COPY .env .env
+
+ENV APP_ENV=prod
+
+RUN composer install --no-dev --optimize-autoloader --no-interaction --no-scripts \
+    && mkdir -p var/cache var/log public/uploads \
+    && chown -R www-data:www-data var public/uploads
 
 EXPOSE 9000
 CMD ["php-fpm"]

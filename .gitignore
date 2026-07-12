@@ -2,6 +2,9 @@
 # JetBrains IDE settings
 /.idea/
 
+# Database backups (created by bin/backup-db.sh)
+/backups/
+
 
 ###> symfony/framework-bundle ###
 /.env.local
