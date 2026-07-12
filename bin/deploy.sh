@@ -15,7 +15,8 @@ fi
 COMPOSE=(docker compose --env-file .env.local -f compose.yaml -f compose.prod.yaml)
 
 echo "==> Pulling latest changes"
-git pull --ff-only
+git fetch origin main
+git reset --hard origin/main
 
 echo "==> Building and starting containers"
 "${COMPOSE[@]}" up -d --build
