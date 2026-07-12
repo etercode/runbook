@@ -14,9 +14,10 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\CurrentUser;
 
 /**
- * Public, typo-tolerant search (pg_trgm). Ranks posts by similarity so a
- * misspelled query still finds the right thing, always returns the closest
- * matches (never empty), and offers a "did you mean" suggestion.
+ * Public, typo-tolerant search (pg_trgm) over title, summary, and body.
+ * Ranks posts by similarity so a misspelled query still finds the right
+ * thing, always returns the closest matches (never empty), and offers a
+ * "did you mean" suggestion.
  */
 class SearchController extends AbstractController
 {

@@ -121,10 +121,10 @@ class PostRepository extends ServiceEntityRepository
     }
 
     /**
-     * Typo-tolerant search over title and summary using pg_trgm similarity,
-     * ranked best-first. If nothing clears the similarity threshold it falls
-     * back to the closest posts anyway, so a search never comes back empty
-     * (as long as any published+listed posts exist).
+     * Typo-tolerant search over title, summary, and body using pg_trgm
+     * similarity + ILIKE, ranked best-first. If nothing clears the similarity
+     * threshold it falls back to the closest posts anyway, so a search never
+     * comes back empty (as long as any published+listed posts exist).
      *
      * @return list<Post>
      */
@@ -200,9 +200,14 @@ class PostRepository extends ServiceEntityRepository
         return ($sim >= 0.3 && $sim < 1.0 && $word !== $needle) ? $word : null;
     }
 
-    // Shared WHERE fragment for a similarity/ILIKE match on title or summary.
-    private const MATCH_CONDITION = "title ILIKE :like OR COALESCE(summary,'') ILIKE :like"
-        .' OR similarity(title, :q) > 0.15 OR similarity(COALESCE(summary,\'\'), :q) > 0.15';
+    // Match title/summary by similarity or ILIKE; body by ILIKE / word_similarity
+    // (full-string similarity is weak on long Markdown bodies).
+    private const MATCH_CONDITION = "title ILIKE :like"
+        ." OR COALESCE(summary,'') ILIKE :like"
+        ." OR COALESCE(body,'') ILIKE :like"
+        .' OR similarity(title, :q) > 0.15'
+        ." OR similarity(COALESCE(summary,''), :q) > 0.15"
+        ." OR word_similarity(:q, COALESCE(body,'')) > 0.4";
 
     /**
      * @return list<int>
@@ -210,8 +215,15 @@ class PostRepository extends ServiceEntityRepository
     private function searchIds(string $q, int $limit, int $offset): array
     {
         $conn = $this->getEntityManager()->getConnection();
-        $order = "ORDER BY GREATEST(similarity(title, :q), similarity(COALESCE(summary,''), :q)) DESC,
-                  (title ILIKE :like) DESC, created_at DESC";
+        $order = "ORDER BY GREATEST(
+                    similarity(title, :q),
+                    similarity(COALESCE(summary,''), :q),
+                    word_similarity(:q, COALESCE(body,''))
+                  ) DESC,
+                  (title ILIKE :like) DESC,
+                  (COALESCE(summary,'') ILIKE :like) DESC,
+                  (COALESCE(body,'') ILIKE :like) DESC,
+                  created_at DESC";
 
         $rows = $conn->executeQuery(
             'SELECT id FROM posts
@@ -233,7 +245,11 @@ class PostRepository extends ServiceEntityRepository
         $rows = $conn->executeQuery(
             "SELECT id FROM posts
              WHERE deleted_at IS NULL AND published = true AND listed = true
-             ORDER BY GREATEST(similarity(title, :q), similarity(COALESCE(summary,''), :q)) DESC, created_at DESC
+             ORDER BY GREATEST(
+               similarity(title, :q),
+               similarity(COALESCE(summary,''), :q),
+               word_similarity(:q, COALESCE(body,''))
+             ) DESC, created_at DESC
              LIMIT :limit",
             ['q' => $q, 'limit' => $limit],
             ['limit' => ParameterType::INTEGER],
@@ -259,7 +275,7 @@ class PostRepository extends ServiceEntityRepository
     private function applyFilters(QueryBuilder $qb, PostQuery $query): void
     {
         if (null !== $query->q && '' !== trim($query->q)) {
-            $qb->andWhere('LOWER(p.title) LIKE :q OR LOWER(p.summary) LIKE :q')
+            $qb->andWhere('LOWER(p.title) LIKE :q OR LOWER(COALESCE(p.summary, \'\')) LIKE :q OR LOWER(COALESCE(p.body, \'\')) LIKE :q')
                 ->setParameter('q', '%'.strtolower(trim($query->q)).'%');
         }
 

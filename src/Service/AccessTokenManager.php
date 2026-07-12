@@ -37,9 +37,13 @@ class AccessTokenManager
             ->setRefreshTokenExpiresAt($now->modify(self::REFRESH_TOKEN_TTL));
 
         if (null !== $request) {
+            $ua = substr((string) $request->headers->get('User-Agent'), 0, 255);
             $accessToken
                 ->setIpAddress($request->getClientIp())
-                ->setUserAgent(substr((string) $request->headers->get('User-Agent'), 0, 255));
+                ->setUserAgent($ua)
+                ->setDeviceLabel(DeviceInfo::label($ua))
+                ->setLastSeenAt($now)
+                ->setCurrentPath('/');
         }
 
         $this->entityManager->persist($accessToken);

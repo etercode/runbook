@@ -2,6 +2,7 @@
 
 namespace App\Security;
 
+use App\Entity\User;
 use App\Repository\AccessTokenRepository;
 use Symfony\Component\Security\Core\Exception\BadCredentialsException;
 use Symfony\Component\Security\Http\AccessToken\AccessTokenHandlerInterface;
@@ -26,7 +27,12 @@ class AccessTokenHandler implements AccessTokenHandlerInterface
             throw new BadCredentialsException('Invalid or expired access token.');
         }
 
+        $user = $token->getUser();
+        if (!$user instanceof User || $user->isDeleted() || $user->isBanned()) {
+            throw new BadCredentialsException('Invalid or expired access token.');
+        }
+
         // The identifier (email) is resolved through the configured user provider.
-        return new UserBadge($token->getUser()->getUserIdentifier());
+        return new UserBadge($user->getUserIdentifier());
     }
 }

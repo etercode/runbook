@@ -34,6 +34,11 @@ class TokenRefreshController extends AbstractController
             return $this->json(['error' => 'invalid_refresh_token'], Response::HTTP_UNAUTHORIZED);
         }
 
+        $user = $accessToken->getUser();
+        if (null === $user || $user->isDeleted() || $user->isBanned()) {
+            return $this->json(['error' => 'invalid_refresh_token'], Response::HTTP_UNAUTHORIZED);
+        }
+
         $accessToken = $accessTokenManager->refresh($accessToken);
 
         return $this->json([

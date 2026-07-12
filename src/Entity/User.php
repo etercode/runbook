@@ -57,6 +57,9 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\Column(type: Types::JSON, nullable: true)]
     private ?array $preferences = null;
 
+    #[ORM\Column(type: Types::DATETIME_IMMUTABLE, nullable: true)]
+    private ?\DateTimeImmutable $bannedAt = null;
+
     public function getId(): ?int
     {
         return $this->id;
@@ -169,5 +172,29 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public function isAdmin(): bool
     {
         return \in_array('ROLE_ADMIN', $this->getRoles(), true);
+    }
+
+    public function getBannedAt(): ?\DateTimeImmutable
+    {
+        return $this->bannedAt;
+    }
+
+    public function isBanned(): bool
+    {
+        return null !== $this->bannedAt;
+    }
+
+    public function ban(): static
+    {
+        $this->bannedAt = new \DateTimeImmutable();
+
+        return $this;
+    }
+
+    public function unban(): static
+    {
+        $this->bannedAt = null;
+
+        return $this;
     }
 }

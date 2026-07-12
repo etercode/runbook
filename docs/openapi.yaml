@@ -337,6 +337,7 @@ paths:
               required: [body]
               properties:
                 body: { type: string, minLength: 1, maxLength: 5000 }
+                parentId: { type: integer, nullable: true, description: Reply to this comment (same post) }
       responses:
         '201':
           description: Created
@@ -588,7 +589,7 @@ paths:
   /api/search:
     get:
       tags: [Posts]
-      summary: Typo-tolerant search (pg_trgm) with a "did you mean" suggestion
+      summary: Typo-tolerant search over title, summary, and body (pg_trgm)
       security: []
       parameters:
         - { name: q, in: query, schema: { type: string } }
@@ -669,15 +670,19 @@ paths:
   /api/admin/uploads:
     post:
       tags: [Admin]
-      summary: Upload an image (returns its URL for embedding in Markdown)
+      summary: Upload an image or video (returns its URL for embedding in Markdown)
       requestBody:
         required: true
         content:
           multipart/form-data:
             schema:
               type: object
+              required: [file]
               properties:
-                file: { type: string, format: binary }
+                file:
+                  type: string
+                  format: binary
+                  description: JPEG/PNG/WebP/GIF (≤5MB) or MP4/WebM/MOV (≤50MB)
       responses:
         '201':
           description: Created
@@ -688,7 +693,8 @@ paths:
                 properties:
                   url: { type: string, example: /uploads/ab12.png }
                   filename: { type: string }
-        '422': { description: Missing/invalid/too-large image }
+                  kind: { type: string, enum: [image, video] }
+        '422': { description: Missing/invalid/too-large file }
 
   /api/admin/stats:
     get:
@@ -876,6 +882,7 @@ components:
       properties:
         id: { type: integer }
         body: { type: string }
+        parentId: { type: integer, nullable: true }
         author: { $ref: '#/components/schemas/Author' }
         createdAt: { type: string, format: date-time }
     PostListItem:

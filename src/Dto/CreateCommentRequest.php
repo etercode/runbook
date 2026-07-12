@@ -13,6 +13,9 @@ readonly class CreateCommentRequest
         #[Assert\NotBlank]
         #[Assert\Length(min: 1, max: 5000)]
         public string $body = '',
+
+        #[Assert\Positive]
+        public ?int $parentId = null,
     ) {
     }
 }

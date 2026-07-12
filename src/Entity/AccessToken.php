@@ -56,6 +56,24 @@ class AccessToken
     #[ORM\Column(length: 255, nullable: true)]
     private ?string $userAgent = null;
 
+    /**
+     * Short parsed device label (browser · OS · form factor).
+     */
+    #[ORM\Column(length: 120, nullable: true)]
+    private ?string $deviceLabel = null;
+
+    /**
+     * Last activity heartbeat from the client.
+     */
+    #[ORM\Column(type: Types::DATETIME_IMMUTABLE, nullable: true)]
+    private ?\DateTimeImmutable $lastSeenAt = null;
+
+    /**
+     * Last reported path from the client (presence).
+     */
+    #[ORM\Column(length: 500, nullable: true)]
+    private ?string $currentPath = null;
+
     public function getId(): ?int
     {
         return $this->id;
@@ -141,6 +159,42 @@ class AccessToken
     public function setUserAgent(?string $userAgent): static
     {
         $this->userAgent = $userAgent;
+
+        return $this;
+    }
+
+    public function getDeviceLabel(): ?string
+    {
+        return $this->deviceLabel;
+    }
+
+    public function setDeviceLabel(?string $deviceLabel): static
+    {
+        $this->deviceLabel = $deviceLabel;
+
+        return $this;
+    }
+
+    public function getLastSeenAt(): ?\DateTimeImmutable
+    {
+        return $this->lastSeenAt;
+    }
+
+    public function setLastSeenAt(?\DateTimeImmutable $lastSeenAt): static
+    {
+        $this->lastSeenAt = $lastSeenAt;
+
+        return $this;
+    }
+
+    public function getCurrentPath(): ?string
+    {
+        return $this->currentPath;
+    }
+
+    public function setCurrentPath(?string $currentPath): static
+    {
+        $this->currentPath = $currentPath;
 
         return $this;
     }

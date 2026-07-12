@@ -155,6 +155,7 @@ class PostPresenter
         return [
             'id' => $comment->getId(),
             'body' => $comment->getBody(),
+            'parentId' => $comment->getParent()?->getId(),
             'author' => $this->author($comment->getAuthor()),
             'createdAt' => $comment->getCreatedAt()?->format(\DateTimeInterface::ATOM),
         ];

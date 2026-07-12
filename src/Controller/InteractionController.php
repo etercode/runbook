@@ -125,23 +125,37 @@ class InteractionController extends AbstractController
     }
 
     /**
-     * Add a comment to a post.
+     * Add a comment to a post. Optional parentId creates a reply on the same post.
      */
     #[Route('/api/posts/{id}/comments', name: 'api_post_comment_add', methods: ['POST'], requirements: ['id' => '\d+'], format: 'json')]
     public function addComment(
         int $id,
         #[MapRequestPayload] CreateCommentRequest $payload,
         #[CurrentUser] User $user,
+        CommentRepository $comments,
     ): JsonResponse {
         $post = $this->posts->findOneActiveById($id);
         if (null === $post) {
             return $this->json(['error' => 'post_not_found'], Response::HTTP_NOT_FOUND);
         }
 
+        $parent = null;
+        if (null !== $payload->parentId) {
+            $parent = $comments->findOneActiveById($payload->parentId);
+            if (null === $parent || $parent->getPost()?->getId() !== $post->getId()) {
+                return $this->json(['error' => 'parent_not_found'], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+            // Keep threads one level deep: reply to a reply attaches to the root.
+            if (null !== $parent->getParent()) {
+                $parent = $parent->getParent();
+            }
+        }
+
         $comment = (new Comment())
             ->setPost($post)
             ->setAuthor($user)
-            ->setBody($payload->body);
+            ->setBody($payload->body)
+            ->setParent($parent);
 
         $this->em->persist($comment);
         $this->em->flush();
@@ -149,6 +163,7 @@ class InteractionController extends AbstractController
         return $this->json([
             'id' => $comment->getId(),
             'body' => $comment->getBody(),
+            'parentId' => $comment->getParent()?->getId(),
             'author' => [
                 'id' => $user->getId(),
                 'username' => $user->getUsername(),
