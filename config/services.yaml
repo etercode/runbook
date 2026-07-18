@@ -29,6 +29,14 @@ services:
             - '../src/Service/ImageStorageException.php'
             - '../src/Mcp/ToolException.php'
 
+    App\Service\TodoHelpService:
+        arguments:
+            $authorEmail: '%env(MCP_AUTHOR_EMAIL)%'
+
+    App\Service\SecretBox:
+        arguments:
+            $appSecret: '%env(APP_SECRET)%'
+
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
 

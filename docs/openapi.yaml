@@ -36,8 +36,12 @@ tags:
     description: Public, read-only categories
   - name: Interactions
     description: Comments, likes and bookmarks (authenticated)
+  - name: Todos
+    description: Personal todos for the authenticated user
   - name: Admin
     description: Content authoring (ROLE_ADMIN)
+  - name: AI
+    description: AI providers and Ask help (ROLE_ADMIN)
 
 paths:
   /api/register:
@@ -377,6 +381,98 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/PostListItem' }
 
+  /api/todos:
+    get:
+      tags: [Todos]
+      summary: List the current user's todos
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [open, done] }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: offset
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Todo' }
+                  total: { type: integer, description: Count matching the status filter (or all) }
+                  openCount: { type: integer }
+                  doneCount: { type: integer }
+    post:
+      tags: [Todos]
+      summary: Create a personal todo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 200 }
+                description: { type: string, maxLength: 5000, nullable: true }
+                status: { type: string, enum: [open, done], default: open }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Todo' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/todos/{id}:
+    patch:
+      tags: [Todos]
+      summary: Update a personal todo
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 200 }
+                description: { type: string, maxLength: 5000, nullable: true }
+                status: { type: string, enum: [open, done] }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Todo' }
+        '404': { description: Not found }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Todos]
+      summary: Soft-delete a personal todo
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '204': { description: No Content }
+        '404': { description: Not found }
+
   /api/categories:
     get:
       tags: [Categories]
@@ -417,6 +513,87 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/PostListItem' }
         '404': { description: Not found }
+
+  /api/admin/ai-providers:
+    get:
+      tags: [AI]
+      summary: List AI providers (keys masked)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AiProvider' }
+                  catalog: { type: object }
+
+  /api/admin/ai-providers/{name}:
+    patch:
+      tags: [AI]
+      summary: Update provider model, API key, or active flag
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string, enum: [gemini, deepseek] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                model: { type: string }
+                apiKey: { type: string, nullable: true, description: Omit to keep; empty string clears }
+                active: { type: boolean }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiProvider' }
+        '404': { description: Not found }
+
+  /api/admin/todos/{id}/ask-help:
+    post:
+      tags: [AI]
+      summary: Ask AI to turn a todo into a published post
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [prompt]
+              properties:
+                prompt: { type: string, maxLength: 4000 }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  provider: { type: string }
+                  post:
+                    type: object
+                    properties:
+                      id: { type: integer }
+                      slug: { type: string }
+                      title: { type: string }
+                      summary: { type: string, nullable: true }
+        '404': { description: Todo not found }
+        '502': { description: AI provider error }
 
   /api/admin/posts:
     get:
@@ -885,6 +1062,28 @@ components:
         parentId: { type: integer, nullable: true }
         author: { $ref: '#/components/schemas/Author' }
         createdAt: { type: string, format: date-time }
+    Todo:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        status: { type: string, enum: [open, done] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    AiProvider:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string, enum: [gemini, deepseek] }
+        label: { type: string }
+        model: { type: string }
+        models:
+          type: array
+          items: { type: string }
+        hasApiKey: { type: boolean }
+        active: { type: boolean }
+        updatedAt: { type: string, format: date-time }
     PostListItem:
       type: object
       properties:
