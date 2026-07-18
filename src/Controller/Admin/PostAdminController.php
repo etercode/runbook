@@ -239,12 +239,19 @@ class PostAdminController extends AbstractController
      */
     private function serialize(Post $post, User $admin): array
     {
+        $parents = $this->steps->findParentsOf($post);
+        $partOfSteps = [];
+        foreach ($parents as $parent) {
+            $partOfSteps[(int) $parent->getId()] = $this->steps->findOrderedForParent($parent);
+        }
+
         return $this->presenter->detail(
             $post,
             $this->steps->findOrderedForParent($post),
             $this->comments->findForPost($post),
             $admin,
-            $this->steps->findParentsOf($post),
+            $parents,
+            $partOfSteps,
         );
     }
 

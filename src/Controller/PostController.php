@@ -61,12 +61,19 @@ class PostController extends AbstractController
             return $this->json(['error' => 'post_not_found'], Response::HTTP_NOT_FOUND);
         }
 
+        $parents = $this->steps->findParentsOf($post);
+        $partOfSteps = [];
+        foreach ($parents as $parent) {
+            $partOfSteps[(int) $parent->getId()] = $this->steps->findOrderedForParent($parent);
+        }
+
         return $this->json($this->presenter->detail(
             $post,
             $this->steps->findOrderedForParent($post),
             $this->comments->findForPost($post),
             $viewer,
-            $this->steps->findParentsOf($post),
+            $parents,
+            $partOfSteps,
         ));
     }
 }

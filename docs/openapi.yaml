@@ -920,8 +920,18 @@ components:
               items: { $ref: '#/components/schemas/Comment' }
             partOf:
               type: array
-              description: Guides that include this post as a step.
-              items: { $ref: '#/components/schemas/PostRef' }
+              description: >
+                Guides that include this post as a step. Each entry is a PostRef
+                plus that guide's ordered `steps`, so a lesson page can render
+                the full track (and highlight the current step) in one response.
+              items:
+                allOf:
+                  - $ref: '#/components/schemas/PostRef'
+                  - type: object
+                    properties:
+                      steps:
+                        type: array
+                        items: { $ref: '#/components/schemas/Step' }
     CreatePostRequest:
       type: object
       required: [title]

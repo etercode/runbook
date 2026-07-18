@@ -57,15 +57,24 @@ class PostPresenter
     /**
      * Full detail payload: the post, its ordered steps (references to child
      * posts), its comments, and the guides this post is itself a step of.
+     * Each "part of" guide includes its ordered steps so a lesson page can
+     * render the full track without a second round-trip.
      *
-     * @param list<PostStep> $steps
-     * @param list<Comment>  $comments
-     * @param list<Post>     $partOf
+     * @param list<PostStep>              $steps
+     * @param list<Comment>               $comments
+     * @param list<Post>                  $partOf
+     * @param array<int, list<PostStep>>  $partOfSteps keyed by parent post id
      *
      * @return array<string, mixed>
      */
-    public function detail(Post $post, array $steps, array $comments, ?User $viewer, array $partOf = []): array
-    {
+    public function detail(
+        Post $post,
+        array $steps,
+        array $comments,
+        ?User $viewer,
+        array $partOf = [],
+        array $partOfSteps = [],
+    ): array {
         $liked = null !== $viewer && [] !== $this->likes->likedPostIds($viewer, [(int) $post->getId()]);
         $bookmarked = null !== $viewer && [] !== $this->bookmarks->bookmarkedPostIds($viewer, [(int) $post->getId()]);
 
@@ -80,7 +89,16 @@ class PostPresenter
         $data['body'] = $post->getBody();
         $data['steps'] = array_map($this->step(...), $steps);
         $data['comments'] = array_map($this->comment(...), $comments);
-        $data['partOf'] = array_map($this->childSummary(...), $partOf);
+        $data['partOf'] = array_map(
+            function (Post $guide) use ($partOfSteps): array {
+                $summary = $this->childSummary($guide) ?? [];
+                $guideSteps = $partOfSteps[(int) $guide->getId()] ?? [];
+                $summary['steps'] = array_map($this->step(...), $guideSteps);
+
+                return $summary;
+            },
+            $partOf,
+        );
 
         return $data;
     }

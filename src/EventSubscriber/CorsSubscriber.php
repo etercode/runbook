@@ -19,10 +19,12 @@ final class CorsSubscriber implements EventSubscriberInterface
 {
     /** @param list<string> $allowedOrigins */
     public function __construct(
-        string $allowedOrigins,
+        ?string $allowedOrigins,
         private readonly string $kernelEnvironment,
     ) {
-        $this->allowedOrigins = '' === trim($allowedOrigins)
+        // env(default::CORS_ALLOWED_ORIGINS) resolves to null when unset/empty.
+        $allowedOrigins = trim($allowedOrigins ?? '');
+        $this->allowedOrigins = '' === $allowedOrigins
             ? []
             : array_values(array_filter(array_map('trim', explode(',', $allowedOrigins))));
     }
